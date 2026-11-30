@@ -62,7 +62,8 @@ can access all referrals and center-wide analytics.
 - `GET /auth/me` returns the authenticated user.
 - Repeated failed login attempts are temporarily throttled.
 - `GET /auth/clinical-users` lists active Specialist and
-  Ophthalmologist/Optometrist accounts for referral assignment.
+  Ophthalmologist/Optometrist accounts for referral assignment, returning only
+  their user ID, name, and role.
 - `GET /auth/users` lists accounts for the administrator.
 - `POST /auth/users` creates Health Worker, Specialist, or
   Ophthalmologist/Optometrist accounts.
@@ -79,7 +80,7 @@ allowlist for browser clients; wildcard origins are not enabled.
   or Specialist.
 - `GET /history` returns authorized integrated encounters only.
 - `GET /comparison` returns integrated and baseline records for research and
-  requires administrator access.
+  requires administrator access. Patient IDs and names are excluded.
 - `GET /model-info` requires authentication.
 - `GET /gradcam/{filename}` serves a Grad-CAM image only to an authorized
   encounter owner, assigned clinician, or administrator, and records a view
@@ -108,7 +109,9 @@ status changes are audit logged.
 
 ## Follow-ups and reminders
 
-- `POST /follow-ups` creates a consented plan.
+- `POST /follow-ups` creates a consented plan. If an encounter ID is supplied,
+  it must belong to the authenticated user (or the user must be an
+  administrator) and have `Monitor` triage.
 - `GET /follow-ups` lists plans created by the authenticated user, or all plans
   for an administrator.
 - `PATCH /follow-ups/{follow_up_id}` changes status or return date.

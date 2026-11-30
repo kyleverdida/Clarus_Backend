@@ -224,7 +224,11 @@ def users(current_user: dict = Depends(require_admin)):
 @app.get("/auth/clinical-users")
 def clinical_users(current_user: dict = Depends(get_current_user)):
     return [
-        user
+        {
+            "user_id": user["user_id"],
+            "full_name": user["full_name"],
+            "role": user["role"],
+        }
         for user in list_users()
         if user["is_active"]
         and user["role"] in ("specialist", "ophthalmologist_optometrist")
@@ -684,7 +688,14 @@ def comparison(current_user: dict = Depends(require_admin)):
     Returns all records (both variants) for offline analysis, e.g. in a
     notebook, when producing the Chapter 4 comparative results.
     """
-    return get_history(limit=1000)
+    return [
+        {
+            key: value
+            for key, value in encounter.items()
+            if key not in {"patient_id", "patient_name"}
+        }
+        for encounter in get_history(limit=1000)
+    ]
 
 
 @app.post("/follow-ups", status_code=201)
@@ -702,11 +713,13 @@ def create_follow_up(
             status_code=422,
             detail="The return date must be today or in the future.",
         )
-    if plan.encounter_id and not encounter_is_monitor(plan.encounter_id):
-        raise HTTPException(
-            status_code=422,
-            detail="Follow-up plans can only be attached to Monitor encounters.",
-        )
+    if plan.encounter_id:
+        encounter = _get_authorized_encounter(plan.encounter_id, current_user)
+        if encounter["triage"] != "Monitor":
+            raise HTTPException(
+                status_code=422,
+                detail="Follow-up plans can only be attached to Monitor encounters.",
+            )
 
     return save_follow_up_plan(
         patient_id=plan.patient_id.strip(),

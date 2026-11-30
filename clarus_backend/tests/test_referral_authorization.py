@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -7,9 +8,13 @@ from fastapi import HTTPException
 
 from app import database
 from app.main import (
+    FollowUpCreate,
     ReferralCreate,
     _get_authorized_encounter,
     _resolve_referral_patient_id,
+    clinical_users,
+    comparison,
+    create_follow_up,
 )
 
 
@@ -125,6 +130,115 @@ class EncounterPatientNameTests(unittest.TestCase):
 
         self.assertIsNone(encounter["patient_id"])
         self.assertEqual(encounter["patient_name"], "Patient Example")
+
+
+class SensitiveEndpointTests(unittest.TestCase):
+    def test_comparison_omits_patient_identifiers(self):
+        encounter = {
+            "encounter_id": "encounter-1",
+            "patient_id": "clinic-123",
+            "patient_name": "Patient Example",
+            "triage": "Refer",
+        }
+
+        with patch("app.main.get_history", return_value=[encounter]):
+            rows = comparison({"user_id": "admin-1", "is_admin": True})
+
+        self.assertEqual(
+            rows,
+            [{"encounter_id": "encounter-1", "triage": "Refer"}],
+        )
+
+    def test_clinical_users_returns_only_assignment_fields(self):
+        users = [
+            {
+                "user_id": "clinician-1",
+                "full_name": "Clinician One",
+                "email": "clinician@example.test",
+                "role": "specialist",
+                "is_active": True,
+                "created_at": "2026-01-01T00:00:00",
+                "updated_at": "2026-01-02T00:00:00",
+            },
+            {
+                "user_id": "inactive-1",
+                "full_name": "Inactive Clinician",
+                "email": "inactive@example.test",
+                "role": "specialist",
+                "is_active": False,
+            },
+            {
+                "user_id": "worker-1",
+                "full_name": "Health Worker",
+                "email": "worker@example.test",
+                "role": "health_worker",
+                "is_active": True,
+            },
+        ]
+
+        with patch("app.main.list_users", return_value=users):
+            result = clinical_users({"user_id": "worker-2"})
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "user_id": "clinician-1",
+                    "full_name": "Clinician One",
+                    "role": "specialist",
+                }
+            ],
+        )
+
+    def test_follow_up_creation_denies_unowned_encounter(self):
+        plan = FollowUpCreate(
+            patient_id="clinic-123",
+            encounter_id="encounter-1",
+            contact_method="Email",
+            contact_value="patient@example.com",
+            consent_given=True,
+            return_date=date.today(),
+        )
+        user = {"user_id": "worker-2", "is_admin": False}
+        denied = HTTPException(status_code=403, detail="No access")
+
+        with patch(
+            "app.main._get_authorized_encounter",
+            side_effect=denied,
+        ) as authorize:
+            with patch("app.main.save_follow_up_plan") as save:
+                with self.assertRaises(HTTPException) as raised:
+                    create_follow_up(plan, user)
+
+        self.assertIs(raised.exception, denied)
+        authorize.assert_called_once_with("encounter-1", user)
+        save.assert_not_called()
+
+    def test_follow_up_creation_allows_owner_monitor_encounter(self):
+        plan = FollowUpCreate(
+            patient_id="clinic-123",
+            encounter_id="encounter-1",
+            contact_method="Email",
+            contact_value="patient@example.com",
+            consent_given=True,
+            return_date=date.today(),
+        )
+        user = {"user_id": "worker-1", "is_admin": False}
+        saved = {"follow_up_id": "follow-up-1"}
+
+        with patch(
+            "app.main._get_authorized_encounter",
+            return_value={"triage": "Monitor"},
+        ) as authorize:
+            with patch(
+                "app.main.save_follow_up_plan",
+                return_value=saved,
+            ) as save:
+                result = create_follow_up(plan, user)
+
+        self.assertEqual(result, saved)
+        authorize.assert_called_once_with("encounter-1", user)
+        save.assert_called_once()
 
 
 if __name__ == "__main__":
