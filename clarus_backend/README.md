@@ -74,8 +74,9 @@ allowlist for browser clients; wildcard origins are not enabled.
 
 ## Screening and history endpoints
 
-- `POST /predict` accepts a retinal image plus `worker_name` and `patient_id`.
-  It requires an authenticated Health Worker or Specialist.
+- `POST /predict` accepts a retinal image and `worker_name`, with optional
+  `patient_id` and `patient_name`. It requires an authenticated Health Worker
+  or Specialist.
 - `GET /history` returns authorized integrated encounters only.
 - `GET /comparison` returns integrated and baseline records for research and
   requires administrator access.
@@ -91,7 +92,9 @@ baseline record for research comparison. Rejected images are not saved.
 
 - `POST /referrals` creates a referral only for an integrated `Refer` encounter,
   requires patient consent, and assigns it to a Specialist or
-  Ophthalmologist/Optometrist.
+  Ophthalmologist/Optometrist. Only the encounter's creator or an administrator
+  can create a referral for it. A patient ID/clinic reference is required when
+  the screening does not already have one.
 - `GET /referrals` lists referrals authorized for the current user.
 - `GET /referrals/{referral_id}` returns the encounter and clinical notes.
 - `PATCH /referrals/{referral_id}` updates referral status.

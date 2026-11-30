@@ -82,6 +82,7 @@ def init_db():
             illumination_score REAL,
             gradcam_url TEXT,
             patient_id TEXT,
+            patient_name TEXT,
             model_variant TEXT DEFAULT 'integrated',
             timestamp TEXT,
             created_by_user_id TEXT,
@@ -97,6 +98,8 @@ def init_db():
         )
     if "patient_id" not in columns:
         conn.execute("ALTER TABLE encounters ADD COLUMN patient_id TEXT")
+    if "patient_name" not in columns:
+        conn.execute("ALTER TABLE encounters ADD COLUMN patient_name TEXT")
     if "triage_confidence" not in columns:
         conn.execute("ALTER TABLE encounters ADD COLUMN triage_confidence REAL")
     if "severity" not in columns:
@@ -764,6 +767,7 @@ def save_encounter(worker_name: str, quality_result: dict, dr_class: str,
                     severity_confidence: float | None = None,
                     model_variant: str = "integrated",
                     patient_id: str | None = None,
+                    patient_name: str | None = None,
                     blur_score: float | None = None,
                     illumination_score: float | None = None,
                     created_by_user_id: str | None = None) -> str:
@@ -785,16 +789,17 @@ def save_encounter(worker_name: str, quality_result: dict, dr_class: str,
                    (encounter_id, worker_name, quality_pass, quality_reason,
                                                      dr_class, triage, confidence, triage_confidence,
                                                      severity, severity_confidence, blur_score, illumination_score,
-                                                     gradcam_url, patient_id, model_variant, timestamp,
+                                                     gradcam_url, patient_id, patient_name, model_variant, timestamp,
                                                      created_by_user_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (encounter_id, worker_name, int(quality_result["quality_pass"]),
                       quality_result.get("reason"), dr_class, triage, confidence,
                       triage_confidence, severity, severity_confidence,
                       quality_result.get("metrics", {}).get("laplacian_variance"),
                       quality_result.get("metrics", {}).get("mean_brightness"),
                       gradcam_url,
-                      patient_id, model_variant, timestamp, created_by_user_id),
+                      patient_id, patient_name, model_variant, timestamp,
+                      created_by_user_id),
             )
             conn.commit()
             conn.close()

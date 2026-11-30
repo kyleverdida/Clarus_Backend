@@ -118,6 +118,7 @@ class ReferralCreate(BaseModel):
     encounter_id: str = Field(min_length=1, max_length=120)
     assigned_to_user_id: str = Field(min_length=1, max_length=120)
     consent_given: bool
+    patient_id: str | None = Field(default=None, max_length=120)
 
 
 class ReferralStatusUpdate(BaseModel):
@@ -282,14 +283,13 @@ def create_referral_record(
             detail="Patient consent is required before creating a referral.",
         )
 
-    encounter = get_encounter(request.encounter_id)
-    if encounter is None:
-        raise HTTPException(status_code=404, detail="Encounter not found.")
+    encounter = _get_authorized_encounter(request.encounter_id, current_user)
     if encounter["triage"] != "Refer":
         raise HTTPException(
             status_code=422,
             detail="Only Refer encounters can be sent to a clinician.",
         )
+    patient_id = _resolve_referral_patient_id(encounter, request.patient_id)
 
     assignee = get_user(request.assigned_to_user_id)
     if assignee is None or not assignee["is_active"]:
@@ -306,7 +306,7 @@ def create_referral_record(
     try:
         referral = create_referral(
             encounter_id=encounter["encounter_id"],
-            patient_id=encounter["patient_id"] or "Unknown",
+            patient_id=patient_id,
             created_by_user_id=current_user["user_id"],
             assigned_to_user_id=assignee["user_id"],
         )
@@ -322,6 +322,50 @@ def create_referral_record(
         referral["referral_id"],
     )
     return referral
+
+
+def _resolve_referral_patient_id(
+    encounter: dict, requested_patient_id: str | None
+) -> str:
+    encounter_patient_id = (encounter.get("patient_id") or "").strip()
+    if encounter_patient_id.lower() == "unknown":
+        encounter_patient_id = ""
+    requested_patient_id = (requested_patient_id or "").strip()
+    if requested_patient_id.lower() == "unknown":
+        requested_patient_id = ""
+
+    if (
+        encounter_patient_id
+        and requested_patient_id
+        and encounter_patient_id != requested_patient_id
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="The referral patient ID must match the screening record.",
+        )
+
+    patient_id = encounter_patient_id or requested_patient_id
+    if not patient_id:
+        raise HTTPException(
+            status_code=422,
+            detail="A patient ID or clinic reference is required to create a referral.",
+        )
+    return patient_id
+
+
+def _get_authorized_encounter(encounter_id: str, current_user: dict) -> dict:
+    encounter = get_encounter(encounter_id)
+    if encounter is None:
+        raise HTTPException(status_code=404, detail="Encounter not found.")
+    if (
+        not current_user["is_admin"]
+        and encounter["created_by_user_id"] != current_user["user_id"]
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="You do not have access to this encounter.",
+        )
+    return encounter
 
 
 @app.get("/referrals")
@@ -523,9 +567,12 @@ async def predict(
     request: Request,
     image: UploadFile = File(...),
     worker_name: str = Form(default="Unknown"),
-    patient_id: str = Form(default="Unknown"),
+    patient_id: str = Form(default="", max_length=120),
+    patient_name: str = Form(default="", max_length=120),
     current_user: dict = Depends(require_roles("health_worker", "specialist")),
 ):
+    patient_id = patient_id.strip() or None
+    patient_name = patient_name.strip() or None
     image_bytes = await image.read()
 
     quality_result = check_image_quality(image_bytes)
@@ -576,7 +623,8 @@ async def predict(
         severity_confidence=integrated_classification["confidence"],
         gradcam_url=gradcam_url,
         model_variant="integrated",
-        patient_id=patient_id.strip() or "Unknown",
+        patient_id=patient_id,
+        patient_name=patient_name,
         blur_score=quality_result.get("metrics", {}).get("laplacian_variance"),
         illumination_score=quality_result.get("metrics", {}).get("mean_brightness"),
         created_by_user_id=current_user["user_id"],
@@ -592,7 +640,7 @@ async def predict(
         severity_confidence=baseline_classification["confidence"],
         gradcam_url=None,  # baseline has no explainability layer by design
         model_variant="baseline",
-        patient_id=patient_id.strip() or "Unknown",
+        patient_id=patient_id,
         blur_score=quality_result.get("metrics", {}).get("laplacian_variance"),
         illumination_score=quality_result.get("metrics", {}).get("mean_brightness"),
         created_by_user_id=current_user["user_id"],
