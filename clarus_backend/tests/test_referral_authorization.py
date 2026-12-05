@@ -132,6 +132,40 @@ class EncounterPatientNameTests(unittest.TestCase):
         self.assertEqual(encounter["patient_name"], "Patient Example")
 
 
+class ListUsersTests(unittest.TestCase):
+    def test_lists_users_with_and_without_role_filter(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = str(Path(temp_dir) / "test.db")
+            with patch.object(database, "DB_PATH", db_path):
+                database.init_db()
+                admin = database.create_user(
+                    full_name="Admin Example",
+                    email="admin@example.test",
+                    password_hash="hashed-password",
+                    role="specialist",
+                    is_admin=True,
+                )
+                worker = database.create_user(
+                    full_name="Worker Example",
+                    email="worker@example.test",
+                    password_hash="hashed-password",
+                    role="health_worker",
+                )
+
+                all_users = database.list_users()
+                specialists = database.list_users(role="specialist")
+
+        self.assertEqual(
+            [user["user_id"] for user in all_users],
+            [admin["user_id"], worker["user_id"]],
+        )
+        self.assertTrue(all_users[0]["is_admin"])
+        self.assertEqual(
+            [user["user_id"] for user in specialists],
+            [admin["user_id"]],
+        )
+
+
 class SensitiveEndpointTests(unittest.TestCase):
     def test_comparison_omits_patient_identifiers(self):
         encounter = {

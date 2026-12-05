@@ -413,7 +413,7 @@ def list_users(role: UserRole | None = None) -> list[dict]:
     conn.row_factory = sqlite3.Row
     if role is None:
         rows = conn.execute(
-            """SELECT user_id, full_name, email, role, is_active,
+            """SELECT user_id, full_name, email, role, is_admin, is_active,
                       created_at, updated_at
                FROM users
                ORDER BY full_name COLLATE NOCASE"""
@@ -421,7 +421,7 @@ def list_users(role: UserRole | None = None) -> list[dict]:
     else:
         _validate_role(role)
         rows = conn.execute(
-            """SELECT user_id, full_name, email, role, is_active,
+            """SELECT user_id, full_name, email, role, is_admin, is_active,
                       created_at, updated_at
                FROM users
                WHERE role = ?
